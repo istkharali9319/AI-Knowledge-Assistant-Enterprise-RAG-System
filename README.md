@@ -2,6 +2,12 @@
 
 A production-grade Retrieval-Augmented Generation (RAG) system with LangGraph agentic workflows, streaming responses, multi-user support, and a React 19 frontend.
 
+## Screenshots
+
+| Login | Dashboard |
+|---|---|
+| ![Login](docs/screenshots/login.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+
 ## Architecture
 
 ```mermaid
