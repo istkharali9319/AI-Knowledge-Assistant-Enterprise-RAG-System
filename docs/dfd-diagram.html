@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAG Knowledge Assistant — Level 1 DFD</title>
+<style>
+  body {
+    background: #17181c;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+    background-size: 24px 24px;
+    margin: 0;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #fff;
+  }
+  h1 {
+    color: #fff;
+    font-size: 20px;
+    padding: 20px 0 0 40px;
+    margin: 0;
+    font-weight: 500;
+  }
+  .canvas {
+    position: relative;
+    width: 1300px;
+    height: 800px;
+  }
+  .box {
+    position: absolute;
+    border: 2px solid #fff;
+    background: #0e0f12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 18px;
+    line-height: 1.35;
+    padding: 8px;
+    box-sizing: border-box;
+  }
+  .box.store { border-radius: 8px; background: #101820; border-color: #7fd0ff; }
+  .box.ext   { border-radius: 0; }
+  .sub { display:block; font-size:13px; color:#9aa0a6; margin-top:4px; }
+  svg { position: absolute; top: 0; left: 0; overflow: visible; }
+</style>
+</head>
+<body>
+<h1>RAG Knowledge Assistant — Level 1 Data Flow Diagram</h1>
+<div class="canvas">
+  <svg width="1300" height="800">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#fff"/>
+      </marker>
+    </defs>
+
+    <!-- Left column vertical chain -->
+    <path d="M170,120 L170,170" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <path d="M170,250 L170,300" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+
+    <!-- Gateway -> middle column processes -->
+    <path d="M280,330 L350,330 L350,80  L420,80"  stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <path d="M280,350 L360,350 L360,205 L420,205" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <path d="M280,360 L400,360 L400,335 L420,335" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <path d="M280,380 L410,380 L410,460 L420,460" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <path d="M280,395 L415,395 L415,580 L420,580" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+
+    <!-- Auth Service -> D1 users -->
+    <path d="M710,80 L830,80" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+
+    <!-- Document Service -> D6 S3 -->
+    <path d="M710,195 L830,195" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <!-- Document Service -> D2 documents -->
+    <path d="M710,230 L770,230 L770,300 L830,300" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+
+    <!-- Chat/RAG Agent -> D3 embedding_metadata -->
+    <path d="M710,335 L770,335 L770,405 L830,405" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <!-- Chat/RAG Agent -> D5 Redis -->
+    <path d="M710,350 L780,350 L780,510 L830,510" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <!-- Chat/RAG Agent -> OpenAI API -->
+    <path d="M710,365 L790,365 L790,610 L830,610" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <!-- Chat/RAG Agent -> D4 chats/messages -->
+    <path d="M710,380 L800,380 L800,710 L830,710" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+
+    <!-- Feedback Service -> D4 -->
+    <path d="M710,460 L810,460 L810,730 L830,730" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+    <!-- Analytics Service -> D4 (reads aggregated stats) -->
+    <path d="M710,580 L820,580 L820,700 L830,700" stroke="#fff" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
+  </svg>
+
+  <!-- LEFT COLUMN -->
+  <div class="box ext" style="left:60px; top:40px; width:220px; height:80px;">User<span class="sub">(Browser)</span></div>
+  <div class="box ext" style="left:60px; top:170px; width:220px; height:80px;">React 19 Frontend<span class="sub">Vite dev server</span></div>
+  <div class="box ext" style="left:60px; top:300px; width:220px; height:100px;">FastAPI Gateway<span class="sub">JWT Auth · CORS · Rate Limit</span></div>
+
+  <!-- MIDDLE COLUMN -->
+  <div class="box" style="left:420px; top:40px;  width:290px; height:80px;">1.0 Auth Service<span class="sub">login / register / refresh</span></div>
+  <div class="box" style="left:420px; top:160px; width:290px; height:90px;">2.0 Document Service<span class="sub">upload · chunk · embed</span></div>
+  <div class="box" style="left:420px; top:280px; width:290px; height:110px;">3.0 Chat / RAG Agent<span class="sub">Classify → Retrieve → Rerank → Generate → Critic</span></div>
+  <div class="box" style="left:420px; top:420px; width:290px; height:80px;">4.0 Feedback Service<span class="sub">rate AI responses</span></div>
+  <div class="box" style="left:420px; top:540px; width:290px; height:80px;">5.0 Analytics Service<span class="sub">admin dashboard stats</span></div>
+
+  <!-- RIGHT COLUMN: data stores + external systems -->
+  <div class="box store" style="left:830px; top:40px;  width:240px; height:80px;">D1: users<span class="sub">Postgres</span></div>
+  <div class="box store" style="left:830px; top:160px; width:240px; height:80px;">D6: S3<span class="sub">raw uploaded files</span></div>
+  <div class="box store" style="left:830px; top:260px; width:240px; height:80px;">D2: documents<span class="sub">Postgres</span></div>
+  <div class="box store" style="left:830px; top:360px; width:240px; height:90px;">D3: embedding_metadata<span class="sub">Postgres + pgvector (HNSW)</span></div>
+  <div class="box store" style="left:830px; top:470px; width:240px; height:80px;">D5: Redis<span class="sub">conversation memory, TTL 4h</span></div>
+  <div class="box ext"   style="left:830px; top:570px; width:240px; height:80px;">OpenAI API<span class="sub">LLM + embeddings</span></div>
+  <div class="box store" style="left:830px; top:670px; width:240px; height:80px;">D4: chats / messages<span class="sub">Postgres</span></div>
+</div>
+</body>
+</html>

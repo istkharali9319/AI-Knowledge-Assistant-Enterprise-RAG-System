@@ -1,0 +1,22 @@
+/* Markdown content */
+.markdown-body { font-size: 0.9rem; line-height: 1.7; }
+.markdown-body p { margin-bottom: 0.5rem; }
+.markdown-body pre { background: #1e1e1e; color: #ddd; border-radius: 8px; padding: 1rem; overflow-x: auto; font-size: 0.82rem; }
+.markdown-body code { background: rgba(0,0,0,0.05); border-radius: 4px; padding: 2px 5px; font-size: 0.82rem; }
+.markdown-body pre code { background: none; padding: 0; }
+.markdown-body ul, .markdown-body ol { padding-left: 1.5rem; }
+.markdown-body table { width: 100%; border-collapse: collapse; }
+.markdown-body th, .markdown-body td { border: 1px solid #dee2e6; padding: 6px 10px; }
+.markdown-body th { background: #f8f9fa; }
+.markdown-body blockquote { border-left: 3px solid #dee2e6; padding-left: 1rem; color: #6c757d; }
+
+/* Sidebar hover */
+.hover-bg:hover { background: rgba(255,255,255,0.1); }
+
+/* Very small text */
+.very-small { font-size: 0.7rem; }
+
+/* Smooth scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #dee2e6; border-radius: 10px; }

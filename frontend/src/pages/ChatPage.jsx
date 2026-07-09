@@ -1,0 +1,236 @@
+import { useState, useRef, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import api from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
+import toast from "react-hot-toast";
+
+function SourceBadge({ source }) {
+  return (
+    <span
+      className="badge bg-light text-dark border me-1 mb-1"
+      title={source.chunk_text}
+      style={{ cursor: "help", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}
+    >
+      <i className="bi bi-file-earmark-text me-1" />
+      {source.document_title} {source.page ? `p.${source.page}` : ""}
+    </span>
+  );
+}
+
+function MessageBubble({ msg }) {
+  const isUser = msg.role === "user";
+  return (
+    <div className={`d-flex mb-3 ${isUser ? "justify-content-end" : "justify-content-start"}`}>
+      <div style={{ maxWidth: "80%" }}>
+        <div
+          className={`rounded-3 px-3 py-2 ${
+            isUser ? "bg-primary text-white" : "bg-white border shadow-sm"
+          }`}
+        >
+          {isUser ? (
+            <span>{msg.content}</span>
+          ) : (
+            <div className="markdown-body">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+            </div>
+          )}
+        </div>
+        {msg.sources?.length > 0 && (
+          <div className="mt-1">
+            <small className="text-muted me-1">Sources:</small>
+            {msg.sources.map((s, i) => <SourceBadge key={i} source={s} />)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  const { chatId } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const bottomRef = useRef();
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [streaming, setStreaming] = useState(false);
+  const [streamingContent, setStreamingContent] = useState("");
+  const [currentChatId, setCurrentChatId] = useState(chatId || null);
+
+  const { data: chatHistory } = useQuery({
+    queryKey: ["chats"],
+    queryFn: () => api.get("/chat/history").then((r) => r.data),
+  });
+
+  const { data: chatDetail } = useQuery({
+    queryKey: ["chat", currentChatId],
+    queryFn: () => api.get(`/chat/${currentChatId}`).then((r) => r.data),
+    enabled: !!currentChatId && !streaming,
+  });
+
+  useEffect(() => {
+    if (chatDetail?.messages) setMessages(chatDetail.messages);
+  }, [chatDetail]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, streamingContent]);
+
+  const sendMessage = async () => {
+    if (!input.trim() || streaming) return;
+    const question = input.trim();
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", content: question, id: Date.now() }]);
+    setStreaming(true);
+    setStreamingContent("");
+
+    try {
+      const response = await fetch("/api/v1/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+        },
+        body: JSON.stringify({ message: question, chat_id: currentChatId, stream: true }),
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || body.message || `Request failed (${response.status})`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let fullContent = "";
+      let sources = [];
+      let newChatId = currentChatId;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value);
+        const lines = text.split("\n");
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (data.type === "chat_id") {
+              newChatId = data.chat_id;
+              setCurrentChatId(newChatId);
+              navigate(`/chat/${newChatId}`, { replace: true });
+            } else if (data.type === "sources") {
+              sources = data.sources;
+            } else if (data.type === "token") {
+              fullContent += data.content;
+              setStreamingContent(fullContent);
+            } else if (data.type === "done") {
+              setMessages((prev) => [
+                ...prev,
+                { role: "assistant", content: fullContent, sources, id: data.message_id },
+              ]);
+              setStreamingContent("");
+              qc.invalidateQueries(["chats"]);
+            }
+          } catch {}
+        }
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to get response");
+    } finally {
+      setStreaming(false);
+    }
+  };
+
+  return (
+    <div className="d-flex h-100 gap-3">
+      {/* Sidebar: chat history */}
+      <div className="bg-white border rounded-3 d-flex flex-column" style={{ width: 240, minWidth: 240 }}>
+        <div className="p-3 border-bottom d-flex justify-content-between align-items-center">
+          <span className="fw-semibold small">Chats</span>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => { setCurrentChatId(null); setMessages([]); navigate("/chat"); }}
+          >
+            <i className="bi bi-plus" />
+          </button>
+        </div>
+        <div className="overflow-auto flex-grow-1">
+          {chatHistory?.items?.map((chat) => (
+            <button
+              key={chat.id}
+              className={`btn btn-sm w-100 text-start rounded-0 border-0 border-bottom px-3 py-2 ${
+                currentChatId === chat.id ? "bg-primary text-white" : "text-dark"
+              }`}
+              onClick={() => {
+                setCurrentChatId(chat.id);
+                navigate(`/chat/${chat.id}`);
+              }}
+            >
+              <div className="text-truncate small">{chat.title}</div>
+              <div className={`very-small ${currentChatId === chat.id ? "text-white-50" : "text-muted"}`}>
+                {new Date(chat.updated_at).toLocaleDateString()}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Main chat area */}
+      <div className="d-flex flex-column flex-grow-1 bg-white border rounded-3 overflow-hidden">
+        <div className="flex-grow-1 overflow-auto p-4">
+          {messages.length === 0 && !streamingContent && (
+            <div className="text-center text-muted mt-5">
+              <i className="bi bi-robot display-3 d-block mb-3 text-primary" />
+              <h5>Ask anything about your documents</h5>
+              <p className="small">Upload documents first, then ask questions here.</p>
+            </div>
+          )}
+          {messages.map((msg, i) => <MessageBubble key={msg.id || i} msg={msg} />)}
+          {streamingContent && (
+            <MessageBubble
+              msg={{ role: "assistant", content: streamingContent + "▌", sources: [] }}
+            />
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Input */}
+        <div className="border-top p-3">
+          <div className="input-group">
+            <textarea
+              className="form-control"
+              rows={2}
+              placeholder="Ask a question about your documents…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage();
+                }
+              }}
+              disabled={streaming}
+              style={{ resize: "none" }}
+            />
+            <button
+              className="btn btn-primary"
+              onClick={sendMessage}
+              disabled={streaming || !input.trim()}
+            >
+              {streaming ? (
+                <span className="spinner-border spinner-border-sm" />
+              ) : (
+                <i className="bi bi-send" />
+              )}
+            </button>
+          </div>
+          <small className="text-muted mt-1 d-block">Enter to send, Shift+Enter for new line</small>
+        </div>
+      </div>
+    </div>
+  );
+}
