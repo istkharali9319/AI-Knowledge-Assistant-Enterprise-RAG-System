@@ -104,6 +104,7 @@ class RAGSettings(BaseSettings):
     reranking_enabled: bool = Field(True, alias="RERANKING_ENABLED")
     reranker_provider: Literal["cohere", "bge"] = Field("cohere", alias="RERANKER_PROVIDER")
     cohere_api_key: str = Field("", alias="COHERE_API_KEY")
+    response_cache_ttl_seconds: int = Field(1800, alias="RESPONSE_CACHE_TTL_SECONDS")
 
 
 class LangSmithSettings(BaseSettings):

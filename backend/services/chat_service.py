@@ -18,6 +18,7 @@ from models.message import Message
 from rag.prompts.templates import TITLE_GENERATION_PROMPT
 from repositories.chat_repo import ChatRepository
 from schemas.chat import ChatRequest
+from services.response_cache import get_cached_answer, set_cached_answer
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -50,14 +51,32 @@ class ChatService:
         chat = await self.get_or_create_chat(request.chat_id, user_id)
         history = await load_memory(chat.id)
 
-        result = await run_rag_agent(
-            question=request.message,
-            user_id=user_id,
-            chat_id=chat.id,
-            document_ids=request.document_ids,
-            namespace=user_id,
-            conversation_history=history,
-        )
+        # Only cache/reuse answers for standalone questions (no prior turns in
+        # this chat) — a cached answer has no notion of conversation context,
+        # so serving it into a follow-up could be wrong.
+        cached = None if history else await get_cached_answer(user_id, request.document_ids, request.message)
+
+        if cached:
+            logger.info("chat_cache_hit", chat_id=chat.id)
+            result = {
+                "answer": cached["answer"],
+                "sources": cached["sources"],
+                "tokens_used": cached.get("tokens_used", 0),
+            }
+        else:
+            result = await run_rag_agent(
+                question=request.message,
+                user_id=user_id,
+                chat_id=chat.id,
+                document_ids=request.document_ids,
+                namespace=user_id,
+                conversation_history=history,
+            )
+            if not history and not result.get("error"):
+                await set_cached_answer(
+                    user_id, request.document_ids, request.message,
+                    result["answer"], result["sources"], result["tokens_used"],
+                )
 
         # Persist messages
         user_msg = Message(
@@ -100,6 +119,42 @@ class ChatService:
 
         # First yield chat_id so the client knows which chat to subscribe to
         yield f"data: {json.dumps({'type': 'chat_id', 'chat_id': chat.id})}\n\n"
+
+        # Cache fast path: only for standalone questions (no prior turns in this
+        # chat), same reasoning as the non-streaming chat() method above.
+        cached = None if history else await get_cached_answer(user_id, request.document_ids, request.message)
+        if cached:
+            logger.info("chat_cache_hit", chat_id=chat.id)
+            import re as _re
+
+            sources = cached.get("sources", [])
+            full_answer = cached.get("answer", "")
+            if sources:
+                yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
+            for piece in _re.findall(r"\S+\s*", full_answer):
+                yield f"data: {json.dumps({'type': 'token', 'content': piece})}\n\n"
+
+            user_msg = Message(chat_id=chat.id, role="user", content=request.message, tokens_used=0)
+            assistant_msg = Message(
+                chat_id=chat.id,
+                role="assistant",
+                content=full_answer,
+                sources=sources,
+                tokens_used=cached.get("tokens_used", 0),
+                model_used=get_model_name(),
+            )
+            self.db.add(user_msg)
+            self.db.add(assistant_msg)
+            await self.db.flush()
+
+            await save_memory(chat.id, "user", request.message)
+            await save_memory(chat.id, "assistant", full_answer)
+
+            if not chat.title or chat.title == "New Chat":
+                chat.title = await self._generate_title(request.message)
+
+            yield f"data: {json.dumps({'type': 'done', 'message_id': assistant_msg.id, 'chat_id': chat.id})}\n\n"
+            return
 
         # Run retrieval synchronously before streaming generation
         from agents.nodes.classifier import classify_question
@@ -171,6 +226,9 @@ class ChatService:
             if delta:
                 full_answer += delta
                 yield f"data: {json.dumps({'type': 'token', 'content': delta})}\n\n"
+
+        if not history and full_answer:
+            await set_cached_answer(user_id, request.document_ids, request.message, full_answer, sources, total_tokens)
 
         # Persist
         user_msg = Message(chat_id=chat.id, role="user", content=request.message, tokens_used=0)
