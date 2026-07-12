@@ -25,6 +25,9 @@ graph TD
     B --> J[PostgreSQL]
     B --> K[Redis Cache]
     B --> L[AWS S3]
+    B -->|stage upload + enqueue| M[Redis Queue]
+    M --> N[Celery Worker]
+    N -->|parse, chunk, embed| G
 ```
 
 ## Tech Stack
@@ -39,6 +42,7 @@ graph TD
 | Reranking | Cohere rerank-english-v3.0 / BGE Cross-encoder |
 | Database | PostgreSQL 16 |
 | Cache | Redis 7 |
+| Background Jobs | Celery 5 (Redis broker/result backend) |
 | Storage | AWS S3 |
 | Observability | LangSmith, structlog |
 | CI/CD | GitHub Actions |
@@ -81,6 +85,16 @@ alembic upgrade head
 
 # Start server
 uvicorn main:app --reload --port 8000
+```
+
+In a separate terminal, start the Celery worker (document uploads are processed
+in the background — the upload endpoint returns immediately with `status:
+"pending"` and the client polls `/api/v1/documents/{id}/status`):
+
+```bash
+cd backend
+source .venv/bin/activate
+celery -A core.celery_app.celery_app worker --loglevel=info
 ```
 
 ### 5. Frontend Setup
@@ -182,6 +196,7 @@ rag/
 │   ├── schemas/            # Pydantic request/response models
 │   ├── security/           # Prompt injection, PII, sanitizer
 │   ├── services/           # Business logic layer
+│   ├── tasks/              # Celery background jobs (document ingestion)
 │   ├── tests/              # Unit + API tests
 │   ├── alembic/            # Database migrations
 │   └── main.py             # Application factory

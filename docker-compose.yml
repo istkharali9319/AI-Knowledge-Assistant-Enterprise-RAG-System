@@ -64,6 +64,26 @@ services:
       retries: 3
       start_period: 20s
 
+  # ── Celery worker (background document processing) ───────────────────────────
+  worker:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: rag_worker
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-raguser}:${POSTGRES_PASSWORD:-ragpassword}@postgres:5432/${POSTGRES_DB:-ragdb}
+      REDIS_URL: redis://redis:6379/0
+    command: celery -A core.celery_app.celery_app worker --loglevel=info --concurrency=2
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   # ── Frontend (added in Step 7) ────────────────────────────────────────────
   # frontend:
   #   build:

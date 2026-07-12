@@ -30,3 +30,6 @@ frontend/dist/
 
 # Docker volumes (none tracked, but just in case)
 docker/data/
+
+# Staged uploads awaiting background processing (backend/utils/local_storage.py)
+backend/storage/

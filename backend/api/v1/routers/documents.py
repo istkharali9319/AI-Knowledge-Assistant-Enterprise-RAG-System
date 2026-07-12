@@ -31,7 +31,7 @@ async def upload_document(
     doc = await svc.upload_document(file, user_id=current_user.id)
     return DocumentUploadResponse(
         id=doc.id, title=doc.title, filename=doc.filename,
-        status=doc.status, message="Document uploaded and indexed successfully"
+        status=doc.status, message="Document uploaded and queued for processing"
     )
 
 
@@ -46,7 +46,7 @@ async def ingest_url(
     doc = await svc.ingest_url(data.url, data.title, user_id=current_user.id)
     return DocumentUploadResponse(
         id=doc.id, title=doc.title, filename=doc.filename,
-        status=doc.status, message="URL content indexed successfully"
+        status=doc.status, message="URL content queued for processing"
     )
 
 

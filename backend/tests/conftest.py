@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from core.database import Base, get_db
+from core.redis import close_redis_pool, create_redis_pool
 from main import create_app
 from models.role import Role
 
@@ -40,15 +41,25 @@ async def db() -> AsyncGenerator[AsyncSession, None]:
 async def client(db: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
+    # ASGITransport doesn't run the app's lifespan, so the Redis pool (used by
+    # rate limiting and response caching) needs to be created/torn down here.
+    create_redis_pool()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            yield ac
+    finally:
+        await close_redis_pool()
 
 
 @pytest_asyncio.fixture
-async def fake_embeddings(monkeypatch):
-    """Replace the real BGE/sentence-transformers provider with a deterministic stub.
+async def fake_embeddings(monkeypatch, db: AsyncSession):
+    """Replace the real BGE/sentence-transformers provider with a deterministic stub,
+    and make document ingestion run inline instead of dispatching to Celery.
 
-    Keeps document/retriever tests fast and hermetic — no model download or load.
+    Keeps document/retriever tests fast and hermetic — no model download, no
+    real broker/worker, and processing happens against the same in-memory
+    test session so results are visible immediately after the upload call
+    returns (matching the tests' synchronous assertions).
     """
 
     class FakeEmbeddingProvider:
@@ -62,10 +73,16 @@ async def fake_embeddings(monkeypatch):
 
     provider = FakeEmbeddingProvider()
     monkeypatch.setattr("rag.embeddings.get_embedding_provider", lambda: provider)
-    monkeypatch.setattr("services.document_service.get_embedding_provider", lambda: provider)
+    monkeypatch.setattr("services.document_processing.get_embedding_provider", lambda: provider)
     monkeypatch.setattr("rag.retrievers.similarity.get_embedding_provider", lambda: provider)
     monkeypatch.setattr("rag.retrievers.mmr.get_embedding_provider", lambda: provider)
     monkeypatch.setattr("rag.retrievers.multi_query.get_embedding_provider", lambda: provider)
+
+    async def _inline_enqueue(doc_id: str, content: bytes) -> None:
+        from services.document_processing import process_document
+        await process_document(doc_id, content, db)
+
+    monkeypatch.setattr("services.document_service.enqueue_document_processing", _inline_enqueue)
     return provider
 
 
@@ -192,6 +209,11 @@ async def mock_rag_agent(monkeypatch):
     monkeypatch.setattr("services.chat_service.load_memory", lambda chat_id: _empty_history())
     monkeypatch.setattr("services.chat_service.save_memory", _noop_save_memory)
     monkeypatch.setattr("services.chat_service.get_llm_client", lambda: FakeLLMClient())
+    # These tests call ChatService directly (no app/lifespan), so the Redis
+    # pool backing the response cache is never initialised — bypass it here,
+    # same as the "client" fixture does for full API-level tests.
+    monkeypatch.setattr("services.chat_service.get_cached_answer", _no_cached_answer)
+    monkeypatch.setattr("services.chat_service.set_cached_answer", _noop_save_memory)
 
 
 @pytest_asyncio.fixture
@@ -215,4 +237,8 @@ async def _empty_history():
 
 
 async def _noop_save_memory(*args, **kwargs):
+    return None
+
+
+async def _no_cached_answer(*args, **kwargs):
     return None
