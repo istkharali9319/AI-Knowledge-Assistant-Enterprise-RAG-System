@@ -108,12 +108,18 @@ export default function ChatPage() {
       let fullContent = "";
       let sources = [];
       let newChatId = currentChatId;
+      // SSE lines can be split across separate network chunks, so partial
+      // lines must be buffered and only complete ones parsed — otherwise a
+      // line split mid-JSON throws, gets silently swallowed below, and that
+      // event (often the final "done" event) is lost.
+      let buffer = "";
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const text = decoder.decode(value);
-        const lines = text.split("\n");
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
           try {
@@ -133,7 +139,7 @@ export default function ChatPage() {
                 { role: "assistant", content: fullContent, sources, id: data.message_id },
               ]);
               setStreamingContent("");
-              qc.invalidateQueries(["chats"]);
+              qc.invalidateQueries({ queryKey: ["chats"] });
             }
           } catch {}
         }
