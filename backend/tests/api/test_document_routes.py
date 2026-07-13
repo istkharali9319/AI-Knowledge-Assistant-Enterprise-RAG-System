@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import fitz
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from models.embedding_metadata import EmbeddingMetadata
+from services.multimodal_extraction import MIN_IMAGE_DIMENSION
 
 
 @pytest.mark.asyncio
@@ -37,6 +39,47 @@ async def test_upload_stores_embeddings_with_namespace(
     assert len(rows) >= 1
     assert rows[0].embedding is not None
     assert rows[0].namespace is not None  # set to the owning user's id
+
+
+def _make_pdf_with_image_and_text() -> bytes:
+    size = MIN_IMAGE_DIMENSION + 20
+    doc = fitz.open()
+    page = doc.new_page()
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, size, size))
+    pix.set_rect(pix.irect, (0, 0, 255))
+    page.insert_image(fitz.Rect(0, 0, size, size), stream=pix.tobytes("png"))
+    page.insert_text((10, size + 20), "Some extractable PDF text for chunking.")
+    return doc.tobytes()
+
+
+@pytest.mark.asyncio
+async def test_upload_pdf_indexes_embedded_image_as_its_own_chunk(
+    client: AsyncClient, auth_headers, fake_embeddings, db, monkeypatch
+):
+    async def _fake_caption(client_, image_bytes, ext):
+        return "A test image caption."
+
+    monkeypatch.setattr("services.multimodal_extraction._caption_image", _fake_caption)
+
+    resp = await client.post(
+        "/api/v1/documents/upload",
+        headers=auth_headers,
+        files={"file": ("report.pdf", _make_pdf_with_image_and_text(), "application/pdf")},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["status"] == "indexed"
+
+    rows = (
+        await db.execute(select(EmbeddingMetadata).where(EmbeddingMetadata.document_id == data["id"]))
+    ).scalars().all()
+
+    image_rows = [r for r in rows if (r.chunk_metadata or {}).get("type") == "image"]
+    text_rows = [r for r in rows if (r.chunk_metadata or {}).get("type") == "text"]
+    assert len(image_rows) == 1
+    assert image_rows[0].chunk_text == "A test image caption."
+    assert image_rows[0].chunk_metadata["page"] == 1
+    assert len(text_rows) >= 1
 
 
 @pytest.mark.asyncio

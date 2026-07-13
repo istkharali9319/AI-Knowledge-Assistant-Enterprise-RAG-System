@@ -40,6 +40,7 @@ graph TD
 | Vector DB | PostgreSQL + pgvector (HNSW cosine index, per-user namespacing) |
 | Embeddings | OpenAI text-embedding-3-small / BAAI/bge-small-en-v1.5 |
 | Reranking | Cohere rerank-english-v3.0 / BGE Cross-encoder |
+| Multimodal RAG | PyMuPDF (image + table extraction from PDFs), GPT-4o-mini vision captioning |
 | Database | PostgreSQL 16 |
 | Cache | Redis 7 |
 | Background Jobs | Celery 5 (Redis broker/result backend) |
@@ -119,6 +120,24 @@ App available at http://localhost:5173
 | `COHERE_API_KEY` | ⚠️ | Required if `RERANKER_PROVIDER=cohere` |
 | `AWS_ACCESS_KEY_ID` | ⚠️ | Required if using S3 file storage |
 | `LANGCHAIN_API_KEY` | ⚠️ | Required if `LANGCHAIN_TRACING_V2=true` |
+| `OPENAI_VISION_MODEL` | ⚠️ | Vision-capable model for image captioning; only used if `MULTIMODAL_EXTRACTION_ENABLED=true` |
+
+## Multimodal RAG (images & tables in PDFs)
+
+Uploaded PDFs are parsed twice during background ingestion:
+
+1. The regular text pipeline (pypdf → chunk → embed) as before.
+2. A multimodal pass (PyMuPDF) that pulls out embedded images and detected
+   tables per page. Images are captioned by `OPENAI_VISION_MODEL`; tables
+   are serialized to markdown. Both become their own embeddable chunks,
+   tagged `chunk_metadata: {"type": "image" | "table", "page": N}` so
+   they're distinguishable from regular text chunks (`"type": "text"`) at
+   retrieval time.
+
+Disable with `MULTIMODAL_EXTRACTION_ENABLED=false` — useful if you don't
+want the extra vision API calls/cost, or your PDFs are text-only. Extraction
+failures (a corrupt embedded image, a PDF with no detectable tables) are
+non-fatal: they're logged and skipped rather than failing the whole upload.
 
 ## API Reference
 

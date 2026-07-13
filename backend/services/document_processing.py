@@ -23,9 +23,20 @@ from models.embedding_metadata import EmbeddingMetadata
 from rag.chunking import chunk_text
 from rag.embeddings import get_embedding_provider
 from repositories.document_repo import DocumentRepository
+from services.multimodal_extraction import extract_multimodal_elements
 from utils.token_counter import count_tokens
 
 logger = get_logger(__name__)
+
+EMBED_BATCH_SIZE = 50
+
+
+async def _embed_batched(provider, texts: list[str]) -> list[list[float]]:
+    embeddings: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH_SIZE):
+        batch = texts[i : i + EMBED_BATCH_SIZE]
+        embeddings.extend(await provider.embed_documents(batch))
+    return embeddings
 
 
 async def parse_document(content: bytes, file_type: str, filename: str) -> str:
@@ -78,19 +89,12 @@ async def process_document(doc_id: str, content: bytes, db: AsyncSession) -> Non
             "user_id": doc.user_id,
             "file_type": doc.file_type,
             "source_url": doc.source_url or "",
+            "type": "text",
         }
 
         chunks = await chunk_text(text, metadata_base)
         provider = get_embedding_provider()
-        chunk_texts = [c.page_content for c in chunks]
-
-        # Embed in batches
-        batch_size = 50
-        all_embeddings: list[list[float]] = []
-        for i in range(0, len(chunk_texts), batch_size):
-            batch = chunk_texts[i : i + batch_size]
-            embeddings = await provider.embed_documents(batch)
-            all_embeddings.extend(embeddings)
+        all_embeddings = await _embed_batched(provider, [c.page_content for c in chunks])
 
         for i, (chunk, embedding) in enumerate(zip(chunks, all_embeddings)):
             db.add(
@@ -106,9 +110,41 @@ async def process_document(doc_id: str, content: bytes, db: AsyncSession) -> Non
                 )
             )
 
+        # Images/tables extracted from PDFs become their own chunks, tagged
+        # chunk_metadata["type"] in ("image", "table") so retrieval can tell
+        # them apart from regular text chunks. Non-fatal on failure — see
+        # services/multimodal_extraction.py.
+        elements = await extract_multimodal_elements(content, doc.file_type)
+        if elements:
+            element_embeddings = await _embed_batched(provider, [e["text"] for e in elements])
+            for offset, (element, embedding) in enumerate(zip(elements, element_embeddings)):
+                index = len(chunks) + offset
+                db.add(
+                    EmbeddingMetadata(
+                        document_id=doc.id,
+                        pinecone_id=f"{doc.id}_{index}",
+                        chunk_index=index,
+                        chunk_text=element["text"],
+                        token_count=count_tokens(element["text"]),
+                        chunk_metadata={
+                            **metadata_base,
+                            "type": element["type"],
+                            "page": element["page"],
+                        },
+                        embedding=embedding,
+                        namespace=doc.namespace,
+                    )
+                )
+            logger.info(
+                "document_multimodal_indexed",
+                doc_id=doc.id,
+                images=sum(1 for e in elements if e["type"] == "image"),
+                tables=sum(1 for e in elements if e["type"] == "table"),
+            )
+
         doc.status = "indexed"
-        doc.chunk_count = len(chunks)
-        doc.embedding_count = len(all_embeddings)
+        doc.chunk_count = len(chunks) + len(elements)
+        doc.embedding_count = len(all_embeddings) + len(elements)
         await db.commit()
         logger.info("document_indexed", doc_id=doc.id, chunks=len(chunks))
 

@@ -72,6 +72,10 @@ class OpenAISettings(BaseSettings):
     embedding_model: str = Field(
         "text-embedding-3-small", alias="OPENAI_EMBEDDING_MODEL"
     )
+    # Vision-capable model used to caption images extracted from PDFs. Kept
+    # separate from `model` since a chat model (e.g. an Ollama text model)
+    # may not support image input.
+    vision_model: str = Field("gpt-4o-mini", alias="OPENAI_VISION_MODEL")
     max_tokens: int = 2048
     temperature: float = 0.0
 
@@ -105,6 +109,7 @@ class RAGSettings(BaseSettings):
     reranker_provider: Literal["cohere", "bge"] = Field("cohere", alias="RERANKER_PROVIDER")
     cohere_api_key: str = Field("", alias="COHERE_API_KEY")
     response_cache_ttl_seconds: int = Field(1800, alias="RESPONSE_CACHE_TTL_SECONDS")
+    multimodal_extraction_enabled: bool = Field(True, alias="MULTIMODAL_EXTRACTION_ENABLED")
 
 
 class LangSmithSettings(BaseSettings):
