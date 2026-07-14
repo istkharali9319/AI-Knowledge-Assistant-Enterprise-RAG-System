@@ -69,6 +69,7 @@ async def run_rag_agent(
     user_id: str,
     chat_id: str | None = None,
     document_ids: list[str] | None = None,
+    filters: dict[str, Any] | None = None,
     namespace: str = "",
     conversation_history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
@@ -80,6 +81,7 @@ async def run_rag_agent(
         "chat_id": chat_id,
         "user_id": user_id,
         "document_ids": document_ids,
+        "filters": filters,
         "namespace": namespace,
         "question_type": "",
         "retrieved_docs": [],

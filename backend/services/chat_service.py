@@ -54,7 +54,12 @@ class ChatService:
         # Only cache/reuse answers for standalone questions (no prior turns in
         # this chat) — a cached answer has no notion of conversation context,
         # so serving it into a follow-up could be wrong.
-        cached = None if history else await get_cached_answer(user_id, request.document_ids, request.message)
+        metadata_filter = request.filters.to_metadata_filter() if request.filters else None
+        cached = (
+            None
+            if history
+            else await get_cached_answer(user_id, request.document_ids, request.message, metadata_filter)
+        )
 
         if cached:
             logger.info("chat_cache_hit", chat_id=chat.id)
@@ -69,6 +74,7 @@ class ChatService:
                 user_id=user_id,
                 chat_id=chat.id,
                 document_ids=request.document_ids,
+                filters=metadata_filter,
                 namespace=user_id,
                 conversation_history=history,
             )
@@ -76,6 +82,7 @@ class ChatService:
                 await set_cached_answer(
                     user_id, request.document_ids, request.message,
                     result["answer"], result["sources"], result["tokens_used"],
+                    filters=metadata_filter,
                 )
 
         # Persist messages
@@ -122,7 +129,12 @@ class ChatService:
 
         # Cache fast path: only for standalone questions (no prior turns in this
         # chat), same reasoning as the non-streaming chat() method above.
-        cached = None if history else await get_cached_answer(user_id, request.document_ids, request.message)
+        metadata_filter = request.filters.to_metadata_filter() if request.filters else None
+        cached = (
+            None
+            if history
+            else await get_cached_answer(user_id, request.document_ids, request.message, metadata_filter)
+        )
         if cached:
             logger.info("chat_cache_hit", chat_id=chat.id)
             import re as _re
@@ -166,6 +178,7 @@ class ChatService:
             "chat_id": chat.id,
             "user_id": user_id,
             "document_ids": request.document_ids,
+            "filters": metadata_filter,
             "namespace": user_id,
             "question_type": "",
             "retrieved_docs": [],
@@ -228,7 +241,10 @@ class ChatService:
                 yield f"data: {json.dumps({'type': 'token', 'content': delta})}\n\n"
 
         if not history and full_answer:
-            await set_cached_answer(user_id, request.document_ids, request.message, full_answer, sources, total_tokens)
+            await set_cached_answer(
+                user_id, request.document_ids, request.message, full_answer, sources, total_tokens,
+                filters=metadata_filter,
+            )
 
         # Persist
         user_msg = Message(chat_id=chat.id, role="user", content=request.message, tokens_used=0)

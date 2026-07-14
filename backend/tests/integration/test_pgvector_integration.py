@@ -162,6 +162,46 @@ async def test_query_filters_by_document_id(seeded_document):
 
 
 @pytest.mark.asyncio
+async def test_query_filters_by_content_type(seeded_document):
+    user_id, doc_id = seeded_document["user_id"], seeded_document["doc_id"]
+
+    async with AsyncSessionFactory() as session:
+        session.add(
+            EmbeddingMetadata(
+                document_id=doc_id,
+                pinecone_id=f"{doc_id}_0",
+                chunk_index=0,
+                chunk_text="paragraph",
+                namespace=user_id,
+                embedding=_vector(0.5),
+                chunk_metadata={"type": "text"},
+            )
+        )
+        session.add(
+            EmbeddingMetadata(
+                document_id=doc_id,
+                pinecone_id=f"{doc_id}_1",
+                chunk_index=1,
+                chunk_text="a caption of a chart",
+                namespace=user_id,
+                embedding=_vector(0.5),
+                chunk_metadata={"type": "image", "page": 3},
+            )
+        )
+        await session.commit()
+
+    store = get_vector_store()
+    results = await store.query(
+        vector=_vector(0.5),
+        top_k=5,
+        namespace=user_id,
+        filter={"type": {"$in": ["image"]}},
+    )
+    assert len(results) == 1
+    assert results[0]["metadata"]["type"] == "image"
+
+
+@pytest.mark.asyncio
 async def test_describe_index_stats_counts_rows(seeded_document):
     user_id, doc_id = seeded_document["user_id"], seeded_document["doc_id"]
 

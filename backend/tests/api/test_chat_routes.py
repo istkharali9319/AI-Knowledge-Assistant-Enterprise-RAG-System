@@ -26,6 +26,35 @@ async def test_chat_requires_auth(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_chat_accepts_metadata_filters(client: AsyncClient, auth_headers, mock_rag_agent):
+    resp = await client.post(
+        "/api/v1/chat",
+        headers=auth_headers,
+        json={
+            "message": "What's in the uploaded charts?",
+            "stream": False,
+            "filters": {"content_types": ["image", "table"], "file_types": ["pdf"]},
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["answer"] == "This is a test answer."
+
+
+@pytest.mark.asyncio
+async def test_chat_rejects_unknown_content_type_filter(client: AsyncClient, auth_headers):
+    resp = await client.post(
+        "/api/v1/chat",
+        headers=auth_headers,
+        json={
+            "message": "hi",
+            "stream": False,
+            "filters": {"content_types": ["video"]},
+        },
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_new_chat_is_immediately_gettable(client: AsyncClient, auth_headers, mock_rag_agent):
     """The chat_id returned must be usable right away, not just after some delay."""
     resp = await client.post(

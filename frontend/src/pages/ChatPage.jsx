@@ -49,6 +49,108 @@ function MessageBubble({ msg }) {
   );
 }
 
+const CONTENT_TYPE_OPTIONS = [
+  { value: "text", label: "Text" },
+  { value: "image", label: "Images" },
+  { value: "table", label: "Tables" },
+];
+
+const FILE_TYPE_OPTIONS = ["pdf", "docx", "txt", "md", "html"];
+
+function buildFiltersPayload(filters) {
+  const payload = {};
+  if (filters.contentTypes.length > 0) payload.content_types = filters.contentTypes;
+  if (filters.fileTypes.length > 0) payload.file_types = filters.fileTypes;
+  if (filters.dateFrom) payload.date_from = filters.dateFrom;
+  if (filters.dateTo) payload.date_to = filters.dateTo;
+  return Object.keys(payload).length > 0 ? payload : undefined;
+}
+
+function toggleValue(list, value) {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+function FilterPanel({ filters, setFilters }) {
+  const [open, setOpen] = useState(false);
+  const activeCount =
+    filters.contentTypes.length + filters.fileTypes.length + (filters.dateFrom ? 1 : 0) + (filters.dateTo ? 1 : 0);
+
+  return (
+    <div className="border-bottom">
+      <button
+        className="btn btn-sm w-100 text-start d-flex justify-content-between align-items-center px-3 py-2 rounded-0"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span>
+          <i className="bi bi-funnel me-1" />
+          Filters {activeCount > 0 && <span className="badge bg-primary ms-1">{activeCount}</span>}
+        </span>
+        <i className={`bi bi-chevron-${open ? "up" : "down"}`} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3">
+          <div className="small fw-semibold text-muted mb-1">Content type</div>
+          {CONTENT_TYPE_OPTIONS.map((opt) => (
+            <div className="form-check form-check-sm" key={opt.value}>
+              <input
+                className="form-check-input"
+                type="checkbox"
+                id={`ct-${opt.value}`}
+                checked={filters.contentTypes.includes(opt.value)}
+                onChange={() =>
+                  setFilters((f) => ({ ...f, contentTypes: toggleValue(f.contentTypes, opt.value) }))
+                }
+              />
+              <label className="form-check-label small" htmlFor={`ct-${opt.value}`}>
+                {opt.label}
+              </label>
+            </div>
+          ))}
+
+          <div className="small fw-semibold text-muted mb-1 mt-2">File type</div>
+          {FILE_TYPE_OPTIONS.map((ft) => (
+            <div className="form-check form-check-sm" key={ft}>
+              <input
+                className="form-check-input"
+                type="checkbox"
+                id={`ft-${ft}`}
+                checked={filters.fileTypes.includes(ft)}
+                onChange={() => setFilters((f) => ({ ...f, fileTypes: toggleValue(f.fileTypes, ft) }))}
+              />
+              <label className="form-check-label small" htmlFor={`ft-${ft}`}>
+                {ft}
+              </label>
+            </div>
+          ))}
+
+          <div className="small fw-semibold text-muted mb-1 mt-2">Date range</div>
+          <input
+            type="date"
+            className="form-control form-control-sm mb-1"
+            value={filters.dateFrom}
+            onChange={(e) => setFilters((f) => ({ ...f, dateFrom: e.target.value }))}
+          />
+          <input
+            type="date"
+            className="form-control form-control-sm"
+            value={filters.dateTo}
+            onChange={(e) => setFilters((f) => ({ ...f, dateTo: e.target.value }))}
+          />
+
+          {activeCount > 0 && (
+            <button
+              className="btn btn-sm btn-link text-decoration-none px-0 mt-2"
+              onClick={() => setFilters({ contentTypes: [], fileTypes: [], dateFrom: "", dateTo: "" })}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ChatPage() {
   const { chatId } = useParams();
   const { user } = useAuth();
@@ -60,6 +162,7 @@ export default function ChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState("");
   const [currentChatId, setCurrentChatId] = useState(chatId || null);
+  const [filters, setFilters] = useState({ contentTypes: [], fileTypes: [], dateFrom: "", dateTo: "" });
 
   const { data: chatHistory } = useQuery({
     queryKey: ["chats"],
@@ -95,7 +198,12 @@ export default function ChatPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${localStorage.getItem("access_token")}`,
         },
-        body: JSON.stringify({ message: question, chat_id: currentChatId, stream: true }),
+        body: JSON.stringify({
+          message: question,
+          chat_id: currentChatId,
+          stream: true,
+          filters: buildFiltersPayload(filters),
+        }),
       });
 
       if (!response.ok) {
@@ -164,6 +272,7 @@ export default function ChatPage() {
             <i className="bi bi-plus" />
           </button>
         </div>
+        <FilterPanel filters={filters} setFilters={setFilters} />
         <div className="overflow-auto flex-grow-1">
           {chatHistory?.items?.map((chat) => (
             <button

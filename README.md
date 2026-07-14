@@ -139,6 +139,35 @@ want the extra vision API calls/cost, or your PDFs are text-only. Extraction
 failures (a corrupt embedded image, a PDF with no detectable tables) are
 non-fatal: they're logged and skipped rather than failing the whole upload.
 
+## Metadata filtering
+
+Retrieval can be narrowed with an optional `filters` object on `POST /api/v1/chat`:
+
+```json
+{
+  "message": "What does the revenue chart show?",
+  "filters": {
+    "content_types": ["image", "table"],
+    "file_types": ["pdf"],
+    "date_from": "2026-01-01T00:00:00Z",
+    "date_to": "2026-06-01T00:00:00Z"
+  }
+}
+```
+
+| Field | Type | Matches against |
+|---|---|---|
+| `content_types` | `"text"` \| `"image"` \| `"table"` (list) | `chunk_metadata.type`, set at ingestion |
+| `file_types` | list of strings, e.g. `["pdf", "docx"]` | `chunk_metadata.file_type` |
+| `date_from` / `date_to` | ISO 8601 datetime | the chunk's `created_at` |
+
+Filters combine with `document_ids` (AND semantics) and are applied before
+reranking. They're also part of the response-cache key, so a filtered and an
+unfiltered question never share a cached answer. See
+[`ChatFilters.to_metadata_filter()`](backend/schemas/chat.py) and
+[`_apply_filter`](backend/utils/vector_store.py) for the translation into the
+underlying pgvector query.
+
 ## API Reference
 
 | Method | Endpoint | Auth | Description |
@@ -152,7 +181,7 @@ non-fatal: they're logged and skipped rather than failing the whole upload.
 | POST | `/api/v1/documents/ingest-url` | Bearer | Ingest URL or YouTube |
 | GET | `/api/v1/documents` | Bearer | List user's documents |
 | DELETE | `/api/v1/documents/{id}` | Bearer | Delete document + embeddings |
-| POST | `/api/v1/chat` | Bearer | Chat (stream or JSON) |
+| POST | `/api/v1/chat` | Bearer | Chat (stream or JSON), optional `filters` (see below) |
 | GET | `/api/v1/chat/history` | Bearer | List chats |
 | GET | `/api/v1/chat/{id}` | Bearer | Get chat with messages |
 | POST | `/api/v1/feedback` | Bearer | Rate an AI response |

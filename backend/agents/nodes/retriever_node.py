@@ -16,6 +16,8 @@ async def retrieve_documents(state: AgentState) -> AgentState:
     filter_dict: dict | None = None
     if state.get("document_ids"):
         filter_dict = {"document_id": {"$in": state["document_ids"]}}
+    if state.get("filters"):
+        filter_dict = {**(filter_dict or {}), **state["filters"]}
 
     # Use MultiQuery on first attempt, Similarity on retry
     if state.get("retrieval_attempts", 0) == 0:

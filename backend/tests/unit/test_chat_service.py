@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from models.chat import Chat
-from schemas.chat import ChatRequest
+from schemas.chat import ChatFilters, ChatRequest
 from services.chat_service import ChatService
 
 
@@ -93,3 +93,42 @@ async def test_delete_chat_removes_it(db, mock_rag_agent):
     with pytest.raises(HTTPException) as exc_info:
         await svc.get_chat(result["chat_id"], user_id="user-1")
     assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_chat_translates_request_filters_for_the_agent(db, monkeypatch):
+    """ChatRequest.filters must reach run_rag_agent as the Pinecone-style dict
+    the retriever/vector-store layer expects, not the raw ChatFilters model."""
+    captured = {}
+
+    async def _fake_run_rag_agent(**kwargs):
+        captured.update(kwargs)
+        return {"answer": "ok", "sources": [], "tokens_used": 1}
+
+    monkeypatch.setattr("services.chat_service.run_rag_agent", _fake_run_rag_agent)
+    monkeypatch.setattr("services.chat_service.load_memory", lambda chat_id: _empty_history())
+    monkeypatch.setattr("services.chat_service.save_memory", _noop)
+    monkeypatch.setattr("services.chat_service.get_cached_answer", _no_cached_answer)
+    monkeypatch.setattr("services.chat_service.set_cached_answer", _noop)
+
+    svc = ChatService(db)
+    request = ChatRequest(
+        message="What's in the images?",
+        stream=False,
+        filters=ChatFilters(content_types=["image"]),
+    )
+    await svc.chat(request, user_id="user-1")
+
+    assert captured["filters"] == {"type": {"$in": ["image"]}}
+
+
+async def _empty_history():
+    return []
+
+
+async def _noop(*args, **kwargs):
+    return None
+
+
+async def _no_cached_answer(*args, **kwargs):
+    return None

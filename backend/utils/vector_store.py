@@ -12,12 +12,36 @@ logger = get_logger(__name__)
 
 
 def _apply_filter(stmt, filter: dict[str, Any] | None):
-    """Translate the small subset of Pinecone-style filters this app actually emits."""
+    """Translate the small subset of Pinecone-style filters this app actually emits.
+
+    `type` and `file_type` filter on the `chunk_metadata` JSON column (set at
+    ingestion time — see services/document_processing.py), `document_id` and
+    `created_at` filter on their own EmbeddingMetadata columns.
+    """
     if not filter:
         return stmt
+
     document_ids = filter.get("document_id", {}).get("$in")
     if document_ids:
         stmt = stmt.where(EmbeddingMetadata.document_id.in_(document_ids))
+
+    content_types = filter.get("type", {}).get("$in")
+    if content_types:
+        stmt = stmt.where(EmbeddingMetadata.chunk_metadata["type"].as_string().in_(content_types))
+
+    file_types = filter.get("file_type", {}).get("$in")
+    if file_types:
+        stmt = stmt.where(EmbeddingMetadata.chunk_metadata["file_type"].as_string().in_(file_types))
+
+    date_range = filter.get("created_at")
+    if date_range:
+        gte = date_range.get("$gte")
+        if gte:
+            stmt = stmt.where(EmbeddingMetadata.created_at >= gte)
+        lte = date_range.get("$lte")
+        if lte:
+            stmt = stmt.where(EmbeddingMetadata.created_at <= lte)
+
     return stmt
 
 

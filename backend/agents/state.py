@@ -11,6 +11,7 @@ class AgentState(TypedDict):
     chat_id: str | None
     user_id: str
     document_ids: list[str] | None
+    filters: dict[str, Any] | None
     namespace: str
 
     # Classification
